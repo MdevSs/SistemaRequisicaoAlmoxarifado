@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowRight, Trash2, X } from 'lucide-react';
 import { parseQuantity, quantityInputValue } from '../../lib/quantity';
-import type { RequestCreate } from '../../lib/types';
+import type { RequestCreate, RequestPriority } from '../../lib/types';
 
 type CartLine = {
   material_code: string;
@@ -30,6 +30,7 @@ function toDefaultUnit(quantity: number, item: CartLine): number {
 export default function CartPage({ leader, sector, cart, onChange, onSubmit }: Props) {
   const [leaderName, setLeaderName] = useState(leader);
   const [requestedDate, setRequestedDate] = useState(today);
+  const [priority, setPriority] = useState<RequestPriority>(2);
   const [instructions, setInstructions] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -115,6 +116,7 @@ export default function CartPage({ leader, sector, cart, onChange, onSubmit }: P
     const payload: RequestCreate = {
       leader_name: leaderName.trim(),
       requested_date: requestedDate,
+      priority,
       delivery_instructions: instructions.trim(),
       items: requestItems,
     };
@@ -210,6 +212,7 @@ export default function CartPage({ leader, sector, cart, onChange, onSubmit }: P
       <div className="form-field" style={{ marginTop: 17 }}><label htmlFor="request-leader">Líder solicitante / responsável</label><input id="request-leader" value={leaderName} maxLength={120} required onChange={(event) => { setLeaderName(event.target.value); setError(''); }} /></div>
       <div className="form-field"><label>Setor</label><input value={sector} readOnly /></div>
       <div className="form-field"><label htmlFor="requested-date">Data da requisição</label><input id="requested-date" type="date" max={today} value={requestedDate} onChange={(event) => setRequestedDate(event.target.value)} /></div>
+      <div className="form-field"><label htmlFor="request-priority">Prioridade</label><select id="request-priority" value={priority} onChange={(event) => setPriority(Number(event.target.value) as RequestPriority)}><option value={1}>Urgente</option><option value={2}>Alta</option><option value={3}>Normal</option><option value={4}>Baixa</option></select><small className="field-help">Pedidos mais prioritários aparecem primeiro no atendimento.</small></div>
       <div className="form-field"><label htmlFor="delivery-instructions">Observações</label><textarea id="delivery-instructions" value={instructions} onChange={(event) => setInstructions(event.target.value)} /></div>
       <button className="button button-primary full-width" onClick={() => void submit()} disabled={saving}>{saving ? 'Registrando...' : 'Enviar requisição'} <ArrowRight size={16} /></button>
       {hasStockWarning && <p className="stock-label" style={{ marginBottom: 0 }}>O saldo será conferido novamente antes da baixa no ERP.</p>}

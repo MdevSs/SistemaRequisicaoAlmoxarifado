@@ -89,6 +89,7 @@ class Requisicao(Base):
         Index("ix_requisicoes_setor_criado", "setor_id", text("criado_em DESC")),
         Index("ix_requisicoes_status_criado", "status", text("criado_em DESC")),
         Index("ix_requisicoes_data_criado", "data_requisicao", text("criado_em DESC")),
+        Index("ix_requisicoes_prioridade_status", "prioridade", "status", text("criado_em DESC")),
     )
 
     itecontrol: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
@@ -98,6 +99,7 @@ class Requisicao(Base):
     setor_nome_snapshot: Mapped[str] = mapped_column(String(120), nullable=False)
     lider_nome_snapshot: Mapped[str] = mapped_column(String(120), nullable=False)
     data_requisicao: Mapped[date] = mapped_column(Date, nullable=False)
+    prioridade: Mapped[int] = mapped_column(Integer, nullable=False, default=2, server_default="2")
     instrucoes_entrega: Mapped[str] = mapped_column(Text, nullable=False, default="")
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="Pendente")
     observacoes_almoxarifado: Mapped[str] = mapped_column(Text, nullable=False, default="")

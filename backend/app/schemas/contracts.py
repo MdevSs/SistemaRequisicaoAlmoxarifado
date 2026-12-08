@@ -125,6 +125,7 @@ class RequestItemCreate(BaseModel):
 class RequestCreate(BaseModel):
     leader_name: str | None = Field(default=None, max_length=120)
     requested_date: date
+    priority: int = Field(default=2, ge=1, le=4)
     delivery_instructions: str = Field(default="", max_length=4000)
     items: list[RequestItemCreate] = Field(min_length=1, max_length=100)
 
@@ -206,6 +207,7 @@ class RequestRead(BaseModel):
     sector_name: str
     leader_name: str | None
     requested_date: date
+    priority: int
     delivery_instructions: str
     status: str
     warehouse_notes: str

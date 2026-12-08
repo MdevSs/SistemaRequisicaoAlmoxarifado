@@ -135,6 +135,7 @@ def _serialize(row: Requisicao) -> RequestRead:
         sector_name=row.setor_nome_snapshot,
         leader_name=row.lider_nome_snapshot,
         requested_date=row.data_requisicao,
+        priority=row.prioridade,
         delivery_instructions=row.instrucoes_entrega,
         status=row.status,
         warehouse_notes=row.observacoes_almoxarifado,
@@ -256,6 +257,7 @@ def list_requests(
                     Requisicao.setor_nome_snapshot.ilike(pattern, escape="\\"),
                     Requisicao.lider_nome_snapshot.ilike(pattern, escape="\\"),
                     Requisicao.data_requisicao.cast(String).ilike(pattern, escape="\\"),
+                    Requisicao.prioridade.cast(String).ilike(pattern, escape="\\"),
                     Requisicao.criado_em.cast(String).ilike(pattern, escape="\\"),
                     Requisicao.finalizado_em.cast(String).ilike(pattern, escape="\\"),
                     Requisicao.status.ilike(pattern, escape="\\"),
@@ -287,7 +289,7 @@ def list_requests(
     total = session.scalar(select(func.count()).select_from(statement.subquery())) or 0
     rows = (
         session.scalars(
-            statement.order_by(Requisicao.criado_em.desc(), Requisicao.itecontrol.desc())
+            statement.order_by(Requisicao.prioridade.asc(), Requisicao.criado_em.desc(), Requisicao.itecontrol.desc())
             .offset(offset)
             .limit(limit)
         )
@@ -373,6 +375,7 @@ def create_request(
         setor_nome_snapshot=sector.nome,
         lider_nome_snapshot=leader_name,
         data_requisicao=payload.requested_date,
+        prioridade=payload.priority,
         instrucoes_entrega=payload.delivery_instructions,
         status="Pendente",
         itens=items,
@@ -410,6 +413,7 @@ def export_csv(
             "Data",
             "Setor",
             "Líder",
+            "Prioridade",
             "Status",
             "ERP",
             "Código",
@@ -430,6 +434,7 @@ def export_csv(
                     row.data_requisicao.isoformat(),
                     row.setor_nome_snapshot,
                     row.lider_nome_snapshot,
+                    {1: "Urgente", 2: "Alta", 3: "Normal", 4: "Baixa"}.get(row.prioridade, "Normal"),
                     row.status,
                     row.erp_status,
                     item["material_code"],

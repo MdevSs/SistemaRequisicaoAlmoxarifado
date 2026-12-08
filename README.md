@@ -152,6 +152,8 @@ Use este caminho para desenvolvimento numa máquina Windows com PostgreSQL local
 
    Essas migrações alteram somente a base local `salutem_dev`; nunca as execute no banco ERP. Uma base local recém-criada já recebe os checks, status `Parcial` e índice por data pelo `schema.sql`.
 
+   Para a prioridade das requisições em instalações já existentes, aplique também `database/migrations/20261208_request_priority.sql`. Os níveis são `1` Urgente, `2` Alta, `3` Normal e `4` Baixa; o atendimento ordena primeiro os níveis mais prioritários.
+
 4. Provisione o login Administrador e os demais acessos. Execute a senha pelo prompt protegido do CLI:
 
    ```powershell

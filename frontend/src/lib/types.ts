@@ -1,6 +1,7 @@
 export type RequestStatus = 'Pendente' | 'Em andamento' | 'Finalizada' | 'Parcial';
 export type SectorProfile = 'solicitante' | 'almoxarifado' | 'administrador';
 export type ERPStatus = 'aguardando' | 'enviado' | 'conflito' | 'falhou' | 'revisar_saldo';
+export type RequestPriority = 1 | 2 | 3 | 4;
 
 export interface Sector {
   id: number;
@@ -63,6 +64,7 @@ export interface MaterialRequest {
   sector_name: string;
   leader_name: string | null;
   requested_date: string;
+  priority: RequestPriority;
   delivery_instructions: string;
   status: RequestStatus;
   warehouse_notes: string;
@@ -92,6 +94,7 @@ export interface ProductPage {
 export interface RequestCreate {
   leader_name: string;
   requested_date: string;
+  priority: RequestPriority;
   delivery_instructions: string;
   items: Array<{ material_code: string; quantity: number; unit_code?: string }>;
 }
