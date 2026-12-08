@@ -112,9 +112,18 @@ export default function App() {
     if (profile?.profile !== 'solicitante' && profile?.profile !== 'administrador') return;
     const created = await api.createRequest(payload);
     setCart([]);
-    setConfirmation(`Requisição ${created.number} registrada. O saldo será baixado no ERP quando o Almoxarifado confirmar o atendimento.`);
+    setConfirmation(`Requisição registrada. O saldo será baixado no ERP quando o Almoxarifado confirmar o atendimento.`);
+    console.log(created)
     setView('history');
   }
+
+  // async function submitRequest(payload: RequestCreate) {
+  //   if (profile?.profile !== 'solicitante' && profile?.profile !== 'administrador') return;
+  //   // const created = await api.createRequest(payload);
+  //   setCart([]);
+  //   setConfirmation(`Requisição registrada. O saldo será baixado no ERP quando o Almoxarifado confirmar o atendimento.`);
+  //   setView('history');
+  // }
 
   async function startRequest(id: number) {
     if (profile?.profile !== 'almoxarifado' && profile?.profile !== 'administrador') return;
@@ -122,7 +131,7 @@ export default function App() {
   }
 
   async function finalizeRequest(id: number, values: Parameters<typeof api.finalizeRequest>[1]) {
-    await api.finalizeRequest(id, values);
+    return api.finalizeRequest(id, values);
   }
 
   async function exit() {

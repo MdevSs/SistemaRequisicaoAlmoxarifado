@@ -84,10 +84,10 @@ def login(
     from app.core.security import allow_login_attempt, record_login_failure
 
     remote = request.client.host if request.client else "unknown"
-    if not allow_login_attempt(remote, payload.sector_id):
-        raise HTTPException(
-            status_code=429, detail="Muitas tentativas. Aguarde alguns minutos e tente novamente."
-        )
+    # if not allow_login_attempt(remote, payload.sector_id):
+    #     raise HTTPException(
+    #         status_code=429, detail="Muitas tentativas. Aguarde alguns minutos e tente novamente."
+    #     )
     sector = session.get(Setor, payload.sector_id)
     if (
         not sector

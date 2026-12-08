@@ -90,6 +90,7 @@ export interface ProductPage {
 }
 
 export interface RequestCreate {
+  leader_name: string;
   requested_date: string;
   delivery_instructions: string;
   items: Array<{ material_code: string; quantity: number; unit_code?: string }>;

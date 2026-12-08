@@ -35,9 +35,9 @@ O dicionário não trouxe o `CREATE VIEW` nem corpos de funções de gatilho. Ta
 Não existe commit distribuído entre local e ERP. O fluxo é deliberadamente idempotente:
 
 1. Validar sessão, dono, quantidades, data e existência/saldo dos produtos.
-2. Reservar via `nextval` um `itecontrol` local e persistir o pedido como Pendente; uma falha consome um número e pode criar lacuna, o que é normal para sequence PostgreSQL.
+2. Consultar o próximo `itecontrol` disponível no ERP e persistir o pedido como Pendente; o valor também é comparado com os controles locais para evitar colisões.
 3. Na conferência, gravar no JSON os valores entregues e responsável antes da chamada ERP.
-4. Na transação ERP, tomar advisory lock pelo controle e consultar todas as linhas existentes. Se corresponderem exatamente, tratar como retry já concluído; se divergirem, encerrar como conflito; se não existirem, verificar produto/saldo e inserir linhas com `prisequen` contíguo entre as quantidades positivas.
+4. Antes do primeiro lançamento, consultar novamente o próximo `itecontrol` do ERP e atualizar o controle local se ele tiver sido ocupado nesse intervalo. Na transação ERP, tomar advisory lock pelo controle e consultar todas as linhas existentes. Se corresponderem exatamente, tratar como retry já concluído; se divergirem, encerrar como conflito; se não existirem, verificar produto/saldo e inserir linhas com `prisequen` contíguo entre as quantidades positivas.
 5. Somente após commit ERP, marcar a requisição local como Finalizada/enviada. Falha de rede mantém estado ERP visível; novo envio não é cego.
 
 A chave primária do ERP `(itecontrol, prisequen)` é a última proteção contra colisões com outros usuários. A sequence de 84333 coordena instâncias desta aplicação, não atividades externas do ERP. Colisões externas não são puladas ou sobrescritas automaticamente.

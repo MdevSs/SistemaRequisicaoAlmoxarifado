@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, Clock3, PackageCheck, Save, X } from 'lucide-react';
 import type { MaterialRequest, RequestStatus } from '../../lib/types';
 import { api } from '../../lib/api';
+import { parseQuantity, quantityInputValue } from '../../lib/quantity';
 
 type Props = {
   onStart: (id: number) => Promise<void>;
-  onFinalize: (id: number, values: Parameters<typeof api.finalizeRequest>[1]) => Promise<void>;
+  onFinalize: (id: number, values: Parameters<typeof api.finalizeRequest>[1]) => Promise<MaterialRequest>;
 };
 type DayGroup = { date: string; requests: MaterialRequest[] };
 const columns: RequestStatus[] = ['Pendente', 'Em andamento', 'Finalizada', 'Parcial'];
@@ -18,6 +19,15 @@ const localDateInputValue = (value = new Date()) => {
 };
 const qty = (value: number) => value.toLocaleString('pt-BR', { maximumFractionDigits: 4 });
 const dayLabel = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+const requestDateTime = (request: MaterialRequest) => {
+  const date = new Date(`${request.requested_date}T12:00:00`).toLocaleDateString('pt-BR');
+  const timestamp = request.created_at
+    .replace(' ', 'T')
+    .replace(/(\.\d{3})\d+/, '$1')
+    .replace(/([+-]\d{2})$/, '$1:00');
+  const time = new Date(timestamp);
+  return Number.isNaN(time.getTime()) ? date : `${date} · ${time.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+};
 const requestedQty = (item: MaterialRequest['items'][number]) => item.requested_unit_quantity ?? item.requested_quantity;
 const unitCode = (item: MaterialRequest['items'][number]) => item.unit_code ?? item.default_unit ?? '';
 
@@ -30,11 +40,13 @@ export default function KanbanBoard({ onStart, onFinalize }: Props) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [selected, setSelected] = useState<MaterialRequest | null>(null);
   const [deliveries, setDeliveries] = useState<Record<number, number>>({});
+  const [deliveryDrafts, setDeliveryDrafts] = useState<Record<number, string>>({});
   const [notes, setNotes] = useState('');
   const [responsible, setResponsible] = useState('');
   const [responsibles, setResponsibles] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [controlChangeNotice, setControlChangeNotice] = useState('');
   const queryVersion = useRef(0);
   const pollingRef = useRef(false);
   const followsTodayRef = useRef(true);
@@ -202,13 +214,27 @@ export default function KanbanBoard({ onStart, onFinalize }: Props) {
   async function finish(confirmed = false) {
     if (!selected) return;
     if (!responsible.trim()) return setError('Selecione ou informe quem está confirmando o atendimento.');
-    if (selected.items.some((item) => !Number.isSafeInteger(deliveries[item.item_index] ?? requestedQty(item)))) return setError('As quantidades entregues devem ser números inteiros.');
+    const deliveryQuantities = selected.items.map((item) => {
+      const quantity = parseQuantity(
+        deliveryDrafts[item.item_index]
+          ?? quantityInputValue(deliveries[item.item_index] ?? requestedQty(item)),
+      );
+      return quantity !== null && quantity <= requestedQty(item) ? quantity : null;
+    });
+    if (deliveryQuantities.some((quantity) => quantity === null)) {
+      return setError('Informe quantidades entregues válidas, até quatro casas decimais e sem superar o pedido.');
+    }
     setBusy(true); setError('');
     try {
-      await onFinalize(selected.itecontrol, {
+      const finalized = await onFinalize(selected.itecontrol, {
         responsible_name: responsible.trim(), warehouse_notes: notes.trim(), confirm_partial_without_note: confirmed,
-        deliveries: selected.items.map((item) => ({ item_index: item.item_index, quantity: deliveries[item.item_index] ?? requestedQty(item) })),
+        deliveries: selected.items.map((item, index) => ({ item_index: item.item_index, quantity: deliveryQuantities[index] ?? 0 })),
       });
+      if (finalized.itecontrol !== selected.itecontrol) {
+        setControlChangeNotice(
+          `A requisição foi finalizada com sucesso. Para evitar conflitos no ERP, o código foi alterado de REQ-${selected.itecontrol} para REQ-${finalized.itecontrol}.`,
+        );
+      }
       setSelected(null); setNotes(''); setResponsible('');
       await reload();
     } catch (cause) {
@@ -221,6 +247,7 @@ export default function KanbanBoard({ onStart, onFinalize }: Props) {
   function openRequest(request: MaterialRequest) {
     setSelected(request); setNotes(request.warehouse_notes); setResponsible(request.responsible_name ?? '');
     setDeliveries(Object.fromEntries(request.items.map((item) => [item.item_index, item.delivered_unit_quantity ?? item.delivered_quantity ?? requestedQty(item)]))); setError('');
+    setDeliveryDrafts({});
   }
 
   const validDateRange = !dateFrom || !dateTo || dateFrom <= dateTo;
@@ -242,10 +269,11 @@ export default function KanbanBoard({ onStart, onFinalize }: Props) {
     </div>
     {!validDateRange && <div className="notice notice-error" role="alert">A data inicial não pode ser posterior à data final.</div>}
     {error && <div className="notice notice-error" role="alert">{error}</div>}
+    {controlChangeNotice && <div className="notice notice-warning" role="alert">{controlChangeNotice}<button className="text-button" type="button" onClick={() => setControlChangeNotice('')}>Fechar</button></div>}
     {loading && <div className="loading-bar" aria-label="Carregando Kanban" />}
     <div className="kanban-grid">{columns.map((status) => <section className="kanban-column" key={status}><header className="kanban-head"><h2><StatusDot status={status} />{status}</h2><span className="kanban-count">{grouped[status].reduce((sum, day) => sum + day.requests.length, 0)}</span></header>
       {grouped[status].map((day) => <section className="kanban-date-group" key={`${status}-${day.date}`}><h3 className="kanban-date-heading">{dayLabel(day.date)}</h3>
-        {day.requests.map((request) => <article className="kanban-card" key={request.itecontrol}><div className="kanban-card-top"><span className="request-number">{request.number}</span><span className="kanban-meta">{new Date(`${request.requested_date}T12:00:00`).toLocaleDateString('pt-BR')}</span></div>
+        {day.requests.map((request) => <article className="kanban-card" key={request.itecontrol}><div className="kanban-card-top"><span className="request-number">{request.number}</span><span className="kanban-meta">{requestDateTime(request)}</span></div>
           <h3>{request.leader_name ?? '—'}</h3><div className="kanban-meta">{request.sector_name}</div><div className="kanban-items">{request.items.slice(0, 2).map((item) => `${qty(requestedQty(item))} ${unitCode(item)} × ${item.description}`).join(' · ')}{request.items.length > 2 ? ` · +${request.items.length - 2} itens` : ''}</div>
           {request.status === 'Parcial' && <div className="notice-inline status-parcial-inline">Atendida parcialmente no ERP.</div>}
           {request.erp_status === 'falhou' || request.erp_status === 'conflito' ? <div className="notice-inline">{request.erp_status === 'conflito' ? 'Conflito no ERP; exige revisão.' : 'Sincronização pendente; reabra para tentar novamente.'}</div> : null}
@@ -266,7 +294,7 @@ export default function KanbanBoard({ onStart, onFinalize }: Props) {
         const converted = Boolean(item.unit_code && item.default_unit && item.unit_code !== item.default_unit);
         return <div className="cart-line" key={item.item_index}>
         <div><strong>{item.description}</strong><small>{item.material_code} · pedido {qty(ordered)} {unit}</small>{converted && <small>{qty(item.requested_quantity)} {item.default_unit} na unidade padrão · {item.conversion_result}</small>}</div><span className="stock-label">A retirar ({unit || 'unidade'})</span>
-        <input aria-label={`Quantidade a entregar para ${item.material_code} em ${unit || 'unidade solicitada'}`} className="cart-qty" type="number" min="0" step="1" inputMode="numeric" max={ordered} value={deliveries[item.item_index] ?? ordered} disabled={selected.status === 'Finalizada' || selected.status === 'Parcial' || selected.erp_status === 'conflito'} onChange={(event) => { const value = event.target.value; const amount = Number(value); if (value !== '' && !Number.isSafeInteger(amount)) { setError('As quantidades entregues devem ser números inteiros.'); return; } setDeliveries((state) => ({ ...state, [item.item_index]: Math.min(ordered, Math.max(0, amount || 0)) })); setError(''); }} />
+        <input aria-label={`Quantidade a entregar para ${item.material_code} em ${unit || 'unidade solicitada'}`} className="cart-qty" type="text" inputMode="decimal" max={ordered} value={deliveryDrafts[item.item_index] ?? quantityInputValue(deliveries[item.item_index] ?? ordered)} disabled={selected.status === 'Finalizada' || selected.status === 'Parcial' || selected.erp_status === 'conflito'} onChange={(event) => { const value = event.target.value; setDeliveryDrafts((drafts) => ({ ...drafts, [item.item_index]: value })); const amount = parseQuantity(value); if (amount !== null && amount >= 0 && amount <= ordered) setDeliveries((state) => ({ ...state, [item.item_index]: amount })); setError(''); }} />
         <span className="stock-label">/{qty(ordered)} {unit}</span>
       </div>;
       })}

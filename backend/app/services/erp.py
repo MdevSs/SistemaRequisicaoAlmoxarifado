@@ -266,9 +266,10 @@ def convert_quantity_to_default(
     selected = unit_code.strip().upper()
     if not selected or not product.default_unit.strip():
         raise HTTPException(status_code=422, detail="Unidade padrão do produto não informada no ERP.")
-    if not quantity.is_finite() or quantity < 0 or quantity != quantity.to_integral_value():
+    if not quantity.is_finite() or quantity < 0:
         raise HTTPException(
-            status_code=422, detail="As quantidades digitadas devem ser números inteiros não negativos."
+            status_code=422,
+            detail="As quantidades devem ser valores não negativos com até quatro casas decimais.",
         )
     default_unit = product.default_unit.strip().upper()
     if selected == default_unit:
@@ -335,7 +336,7 @@ def _catalog_query(search: str = "") -> tuple[str, dict[str, Any]]:
             upper(btrim(p.unimedida::text)) AS default_unit
         FROM public.vw_produto_saldo_estoque AS s
         JOIN public.produto AS p
-          ON p.produto = btrim(s.codigo_produto_saldo_estoque::text)::char(16)
+          ON btrim(p.produto::text) = btrim(s.codigo_produto_saldo_estoque::text)
         WHERE """ + " AND ".join(predicates)
     return sql, params
 
@@ -412,7 +413,7 @@ def find_products(connection: Connection, codes: list[str]) -> dict[str, Product
             upper(btrim(p.unimedida::text)) AS default_unit
         FROM public.vw_produto_saldo_estoque AS s
         JOIN public.produto AS p
-          ON p.produto = btrim(s.codigo_produto_saldo_estoque::text)::char(16)
+          ON btrim(p.produto::text) = btrim(s.codigo_produto_saldo_estoque::text)
         WHERE {_CATALOG_FILTER}
           AND btrim(s.codigo_produto_saldo_estoque::text) IN :codes
     """).bindparams(bindparam("codes", expanding=True))

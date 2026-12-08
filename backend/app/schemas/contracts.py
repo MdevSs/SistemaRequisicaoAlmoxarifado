@@ -100,7 +100,7 @@ class ProductPage(BaseModel):
 
 class RequestItemCreate(BaseModel):
     material_code: str = Field(min_length=1, max_length=16)
-    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=0)
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=4)
     unit_code: str | None = Field(default=None, min_length=1, max_length=6)
 
     @field_validator("material_code")
@@ -123,6 +123,7 @@ class RequestItemCreate(BaseModel):
 
 
 class RequestCreate(BaseModel):
+    leader_name: str | None = Field(default=None, max_length=120)
     requested_date: date
     delivery_instructions: str = Field(default="", max_length=4000)
     items: list[RequestItemCreate] = Field(min_length=1, max_length=100)
@@ -134,6 +135,16 @@ class RequestCreate(BaseModel):
             raise ValueError("A data da requisição não pode ser futura.")
         return value
 
+    @field_validator("leader_name")
+    @classmethod
+    def trim_leader_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Informe o nome do líder solicitante / responsável.")
+        return cleaned
+
     @field_validator("delivery_instructions")
     @classmethod
     def trim_instructions(cls, value: str) -> str:
@@ -142,7 +153,7 @@ class RequestCreate(BaseModel):
 
 class DeliveryLine(BaseModel):
     item_index: int = Field(ge=1, le=100)
-    quantity: Decimal = Field(ge=0, max_digits=14, decimal_places=0)
+    quantity: Decimal = Field(ge=0, max_digits=14, decimal_places=4)
 
 
 class FinalizeRequest(BaseModel):

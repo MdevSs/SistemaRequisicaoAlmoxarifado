@@ -198,6 +198,12 @@ def _allocate_control() -> int:
         )
 
 
+def _allocate_local_control(session: Session) -> int:
+    """Return an ERP control that is also free in the local database."""
+    local_next = (session.scalar(select(func.max(Requisicao.itecontrol))) or 0) + 1
+    return max(_allocate_control(), local_next)
+
+
 @router.get("/responsibles", response_model=list[str])
 def responsibles(
     _warehouse: CurrentSector = Depends(require_warehouse),
@@ -356,21 +362,22 @@ def create_request(
                 },
             }
         )
-    itecontrol = _allocate_control()
+    itecontrol = _allocate_local_control(session)
     sector = session.get(Setor, current.id)
     if not sector or not sector.ativo:
         raise HTTPException(status_code=401, detail="Setor inativo. Entre novamente.")
+    leader_name = payload.leader_name or sector.lider_nome or sector.nome
     row = Requisicao(
         itecontrol=itecontrol,
         setor_id=current.id,
         setor_nome_snapshot=sector.nome,
-        lider_nome_snapshot=sector.lider_nome or sector.nome,
+        lider_nome_snapshot=leader_name,
         data_requisicao=payload.requested_date,
         instrucoes_entrega=payload.delivery_instructions,
         status="Pendente",
         itens=items,
         eventos=[
-            _event(sector.lider_nome or sector.nome, "Requisição registrada no sistema local.")
+            _event(leader_name, "Requisição registrada no sistema local.")
         ],
         erp_status="aguardando",
     )
@@ -380,7 +387,8 @@ def create_request(
     except IntegrityError as error:
         session.rollback()
         raise HTTPException(
-            status_code=409, detail="O controle local já está em uso; contate o administrador."
+            status_code=409,
+            detail="Não foi possível gerar um número único para a requisição. Tente novamente.",
         ) from error
     return _serialize(_get_request(session, itecontrol))
 
@@ -551,7 +559,7 @@ def update_notes(
         _event(current.name, "Observação do Almoxarifado atualizada."),
     ]
     session.commit()
-    return _serialize(_get_request(session, itecontrol))
+    return _serialize(_get_request(session, row.itecontrol))
 
 
 @router.post("/{itecontrol}/finalize", response_model=RequestRead)
@@ -638,6 +646,29 @@ def finalize_request(
         session.commit()
         row = _get_request(session, itecontrol)
 
+    if row.erp_status == "aguardando":
+        previous_control = row.itecontrol
+        try:
+            row.itecontrol = _allocate_local_control(session)
+        except (OperationalError, SQLAlchemyError) as error:
+            row.erp_status = "falhou"
+            row.erp_erro = (
+                "Falha ao reservar um controle no ERP; a confirmação ficou pendente de "
+                "reconciliação segura."
+            )
+            row.eventos = [*(row.eventos or []), _event(current.name, row.erp_erro)]
+            session.commit()
+            raise HTTPException(status_code=503, detail=row.erp_erro) from error
+        if row.itecontrol != previous_control:
+            row.eventos = [
+                *(row.eventos or []),
+                _event(
+                    current.name,
+                    f"Controle ERP atualizado de {previous_control} para {row.itecontrol} antes do lançamento.",
+                ),
+            ]
+            session.commit()
+
     try:
         exact_retry = post_requisition(
             itecontrol=row.itecontrol,
@@ -678,4 +709,4 @@ def finalize_request(
         ),
     ]
     session.commit()
-    return _serialize(_get_request(session, itecontrol))
+    return _serialize(_get_request(session, row.itecontrol))

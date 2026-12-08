@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PackagePlus, Search, X } from 'lucide-react';
 import { api } from '../../lib/api';
+import { parseQuantity } from '../../lib/quantity';
 import type { Product, ProductUnit } from '../../lib/types';
 
 type CartLine = {
@@ -19,7 +20,7 @@ const qty = (value: number) => value.toLocaleString('pt-BR', { maximumFractionDi
 const PAGE_SIZES = [20, 40, 60, 100];
 
 function convertedPreview(quantity: number, unit: ProductUnit | undefined): number | null {
-  if (!unit || !Number.isSafeInteger(quantity) || quantity < 0) return null;
+  if (!unit || !Number.isFinite(quantity) || quantity < 0) return null;
   const raw = unit.operation === 'M' ? quantity * unit.coefficient : quantity / unit.coefficient;
   return Math.round((raw + Number.EPSILON) * 10_000) / 10_000;
 }
@@ -71,12 +72,12 @@ export default function CatalogPage({ onAdd }: Props) {
   }
 
   const selectedOption = selectedProduct?.unit_options.find((unit) => unit.code === selectedUnit);
-  const amount = Number(quantity);
-  const baseQuantity = convertedPreview(amount, selectedOption);
+  const amount = parseQuantity(quantity);
+  const baseQuantity = amount === null ? null : convertedPreview(amount, selectedOption);
 
   function confirmAdd() {
-    if (!Number.isSafeInteger(amount) || amount < 1) {
-      setQuantityError('Informe uma quantidade inteira maior que zero.');
+    if (amount === null || amount <= 0) {
+      setQuantityError('Informe uma quantidade positiva com até quatro casas decimais.');
       return;
     }
     if (!selectedProduct || !selectedOption) {
@@ -140,9 +141,14 @@ export default function CatalogPage({ onAdd }: Props) {
           </select>
         </div>
         {selectedOption && <div className="stock-label" style={{ marginTop: 8 }}>
-          {selectedOption.is_default ? `Unidade padrão: ${selectedOption.code}` : selectedOption.result || `${selectedOption.code} ${selectedOption.operation === 'M' ? '×' : '÷'} ${qty(selectedOption.coefficient)} ${selectedProduct.default_unit}`}
+          {selectedOption.is_default ? `Unidade padrão: ${selectedOption.code}` : <>
+            <span>{selectedOption.result || `${selectedOption.code} ${selectedOption.operation === 'M' ? '×' : '÷'} ${qty(selectedOption.coefficient)} ${selectedProduct.default_unit}`}</span>
+            <small style={{ display: 'block', marginTop: 4 }}>
+              1 {selectedProduct.default_unit} = {qty(selectedOption.operation === 'D' ? selectedOption.coefficient : 1 / selectedOption.coefficient)} {selectedOption.code}
+            </small>
+          </>}
         </div>}
-        <div className="form-field" style={{ marginTop: 18 }}><label htmlFor="add-product-quantity">Quantidade (inteira em {selectedUnit || 'unidade selecionada'})</label><input id="add-product-quantity" autoFocus type="number" min="1" step="1" inputMode="numeric" value={quantity} onChange={(event) => { setQuantity(event.target.value); setQuantityError(''); }} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); confirmAdd(); } }} /></div>
+        <div className="form-field" style={{ marginTop: 18 }}><label htmlFor="add-product-quantity">Quantidade em {selectedUnit || 'unidade selecionada'} (até 4 casas decimais)</label><input id="add-product-quantity" autoFocus type="text" inputMode="decimal" value={quantity} onChange={(event) => { setQuantity(event.target.value); setQuantityError(''); }} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); confirmAdd(); } }} /></div>
         {baseQuantity !== null && selectedOption && <div className="notice" style={{ marginTop: 12 }}>Equivalente estimado no ERP: <strong>{qty(baseQuantity)} {selectedProduct.default_unit}</strong>.</div>}
         {baseQuantity !== null && baseQuantity > selectedProduct.stock && <div className="notice notice-warning">A quantidade convertida supera o saldo informado pelo ERP; o Almoxarifado conferirá novamente.</div>}
         {!selectedProduct.default_unit && <div className="notice notice-error" role="alert">O ERP não informou a unidade padrão deste produto. Não é possível criar uma requisição segura.</div>}

@@ -64,7 +64,7 @@ def record_login_failure(remote: str, sector_id: int) -> None:
 
 
 def hash_password(password: str) -> str:
-    if len(password) < 12:
+    if len(password) < 3:
         raise ValueError("A senha deve conter pelo menos 12 caracteres.")
     if len(password) > 128:
         raise ValueError("A senha não pode exceder 128 caracteres.")

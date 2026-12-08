@@ -201,6 +201,7 @@ def test_all_catalog_queries_include_only_active_products(monkeypatch: pytest.Mo
                         "description": "Produto de teste",
                         "stock": Decimal("5.0000"),
                         "deposit": 1,
+                        "default_unit": " un  ",
                     }
                     for index in range(21)
                 ]
@@ -220,6 +221,7 @@ def test_all_catalog_queries_include_only_active_products(monkeypatch: pytest.Mo
     cached_products, cached_has_more = erp.list_products("Parafuso 4,5")
     assert len(products) == 20
     assert has_more is True
+    assert products[0].default_unit == "UN"
     assert cached_products == products
     assert cached_has_more is True
     assert erp.find_products(cast(SQLAlchemyConnection, fake_connection), ["10.001.0007"]) == {}
@@ -228,6 +230,14 @@ def test_all_catalog_queries_include_only_active_products(monkeypatch: pytest.Mo
     assert len(product_queries) == 2
     assert all("p.prostatus = 'a'" in query for query in product_queries)
     assert all("join public.produto as p" in query for query in product_queries)
+    assert all(
+        "btrim(p.produto::text) = btrim(s.codigo_produto_saldo_estoque::text)" in query
+        for query in product_queries
+    )
+    assert all(
+        "upper(btrim(p.unimedida::text)) as default_unit" in query
+        for query in product_queries
+    )
     assert all(":group_10" in query and ":group_11" in query for query in product_queries)
     assert all(":group_12" in query and ":group_13" in query for query in product_queries)
     assert "from public.convers1" in queries[1]
@@ -289,6 +299,32 @@ def test_unit_conversion_reads_batched_rows_and_rounds_to_four_places(
     assert "from public.convers1" in queries[1]
 
 
+def test_fractional_unit_quantity_converts_to_exact_default_unit() -> None:
+    product = erp.Product(
+        "10.001.0007",
+        "Chapa de aço",
+        Decimal("26.0993"),
+        1,
+        "10.001",
+        default_unit="UN",
+        unit_options=(
+            erp.UnitOption(
+                "KG",
+                "KILOGRAMA",
+                "D",
+                Decimal("16.9492"),
+                "1 KG = 0.0590 UN",
+            ),
+        ),
+    )
+
+    converted, _ = erp.convert_quantity_to_default(
+        quantity=Decimal("16.9492"), product=product, unit_code="KG"
+    )
+
+    assert converted == Decimal("1.0000")
+
+
 def test_auth_uses_sector_password_cookie_and_csrf(client: TestClient) -> None:
     login(client, 1, "senha-setor-teste-123")
     me = client.get("/api/auth/me")
@@ -334,13 +370,14 @@ def test_admin_can_create_requests_and_use_warehouse_and_sector_screens(
         "/api/requests",
         headers={"X-CSRF-Token": csrf},
         json={
+            "leader_name": "  Responsável informado  ",
             "requested_date": date.today().isoformat(),
             "items": [{"material_code": "10.001.0007", "quantity": 3}],
         },
     )
     assert created.status_code == 201, created.text
     assert created.json()["sector_name"] == "Administrador"
-    assert created.json()["leader_name"] == "Administrador"
+    assert created.json()["leader_name"] == "Responsável informado"
     history = client.get("/api/requests")
     assert history.status_code == 200
     assert history.json()["total"] == 1
@@ -404,9 +441,21 @@ def test_erp_finalize_failure_returns_safe_503_and_logs_redacted_diagnostics(
     assert client.get(f"/api/requests/{control}").json()["erp_status"] == "falhou"
 
 
-def test_warehouse_cannot_open_sector_administration_and_decimal_quantities_are_rejected(
-    client: TestClient,
+def test_warehouse_cannot_open_sector_administration_and_fractional_quantities_are_supported(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    product = erp.Product("10.001.0007", "Produto teste", Decimal("10.0000"), 1, "10.001")
+    fake_connection = FakeControlConnection()
+
+    @contextmanager
+    def fake_erp_connection():
+        yield fake_connection
+
+    monkeypatch.setattr(request_api, "erp_connection", fake_erp_connection)
+    monkeypatch.setattr(
+        request_api, "find_products", lambda _connection, codes: {code: product for code in codes}
+    )
+    monkeypatch.setattr(request_api, "post_requisition", lambda **_kwargs: False)
     request_csrf = login(client, 1, "senha-setor-teste-123")
     decimal_request = client.post(
         "/api/requests",
@@ -416,20 +465,11 @@ def test_warehouse_cannot_open_sector_administration_and_decimal_quantities_are_
             "items": [{"material_code": "10.001.0007", "quantity": "1.5"}],
         },
     )
-    assert decimal_request.status_code == 422
+    assert decimal_request.status_code == 201, decimal_request.text
+    assert Decimal(str(decimal_request.json()["items"][0]["requested_unit_quantity"])) == Decimal("1.5")
+    assert Decimal(str(decimal_request.json()["items"][0]["requested_quantity"])) == Decimal("1.5000")
     assert login(client, 2, "senha-almox-teste-1234")
     assert client.get("/api/sectors").status_code == 403
-    csrf = client.cookies.get("salutem_csrf")
-    assert csrf is not None
-    decimal_delivery = client.post(
-        "/api/requests/84333/finalize",
-        headers={"X-CSRF-Token": csrf},
-        json={
-            "responsible_name": "Maria",
-            "deliveries": [{"item_index": 1, "quantity": "0.5"}],
-        },
-    )
-    assert decimal_delivery.status_code == 422
 
 
 def test_finalize_rejects_whitespace_only_responsible_name(client: TestClient) -> None:
@@ -627,7 +667,7 @@ def test_request_and_warehouse_use_integer_input_then_post_canonical_unit(
             "requested_date": date.today().isoformat(),
             "items": [
                 {"material_code": product.code, "quantity": 2, "unit_code": "CX"},
-                {"material_code": product.code, "quantity": 10, "unit_code": "KG"},
+                {"material_code": product.code, "quantity": 10.5, "unit_code": "KG"},
             ],
         },
     )
@@ -635,7 +675,8 @@ def test_request_and_warehouse_use_integer_input_then_post_canonical_unit(
     request = created.json()
     assert len(request["items"]) == 2
     assert Decimal(str(request["items"][0]["requested_quantity"])) == Decimal("40.0000")
-    assert Decimal(str(request["items"][1]["requested_quantity"])) == Decimal("5.0000")
+    assert Decimal(str(request["items"][1]["requested_quantity"])) == Decimal("5.2500")
+    assert Decimal(str(request["items"][1]["requested_unit_quantity"])) == Decimal("10.5")
     assert request["items"][0]["unit_code"] == "CX"
     assert request["items"][1]["unit_code"] == "KG"
 
@@ -648,7 +689,7 @@ def test_request_and_warehouse_use_integer_input_then_post_canonical_unit(
             "responsible_name": "Maria", "warehouse_notes": "Atendimento parcial",
             "deliveries": [
                 {"item_index": 1, "quantity": 1},
-                {"item_index": 2, "quantity": 5},
+                {"item_index": 2, "quantity": 5.25},
             ],
         },
     )
@@ -657,7 +698,8 @@ def test_request_and_warehouse_use_integer_input_then_post_canonical_unit(
     assert Decimal(str(finished.json()["items"][0]["delivered_unit_quantity"])) == Decimal(1)
     assert Decimal(str(finished.json()["items"][0]["delivered_quantity"])) == Decimal("20.0000")
     assert captured[0]["items"][0]["delivered_quantity"] == "20.0000"
-    assert captured[0]["items"][1]["delivered_quantity"] == "2.5000"
+    assert Decimal(str(finished.json()["items"][1]["delivered_unit_quantity"])) == Decimal("5.25")
+    assert captured[0]["items"][1]["delivered_quantity"] == "2.6250"
 
 
 class FakeResult:

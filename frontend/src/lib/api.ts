@@ -65,11 +65,30 @@ export const api = {
     const page = await request<ProductPage>(`/materials?${query}`);
     return {
       ...page,
-      items: page.items.map((item) => ({
-        ...item,
-        stock: Number(item.stock),
-        unit_options: item.unit_options.map((unit) => ({ ...unit, coefficient: Number(unit.coefficient) })),
-      })),
+      items: page.items.map((item) => {
+        const defaultUnit = item.default_unit ?? '';
+        const unitOptions = Array.isArray(item.unit_options)
+          ? item.unit_options.map((unit) => ({ ...unit, coefficient: Number(unit.coefficient) }))
+          : [];
+
+        if (defaultUnit && !unitOptions.some((unit) => unit.code === defaultUnit)) {
+          unitOptions.unshift({
+            code: defaultUnit,
+            description: 'Unidade padrão',
+            operation: 'M',
+            coefficient: 1,
+            result: `1 ${defaultUnit} = 1 ${defaultUnit}`,
+            is_default: true,
+          });
+        }
+
+        return {
+          ...item,
+          stock: Number(item.stock),
+          default_unit: defaultUnit,
+          unit_options: unitOptions,
+        };
+      }),
     };
   },
   requests: async (params: { status?: string; search?: string; date_from?: string; date_to?: string; offset?: number; limit?: number } = {}) => {
