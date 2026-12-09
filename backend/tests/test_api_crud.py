@@ -372,15 +372,18 @@ def test_admin_can_create_requests_and_use_warehouse_and_sector_screens(
         json={
             "leader_name": "  Responsável informado  ",
             "requested_date": date.today().isoformat(),
+            "priority": 1,
             "items": [{"material_code": "10.001.0007", "quantity": 3}],
         },
     )
     assert created.status_code == 201, created.text
     assert created.json()["sector_name"] == "Administrador"
     assert created.json()["leader_name"] == "Responsável informado"
+    assert created.json()["priority"] == 1
     history = client.get("/api/requests")
     assert history.status_code == 200
     assert history.json()["total"] == 1
+    assert history.json()["items"][0]["priority"] == 1
     new_sector = client.post(
         "/api/sectors",
         headers={"X-CSRF-Token": csrf},

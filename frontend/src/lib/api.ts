@@ -132,9 +132,10 @@ export const api = {
 };
 
 function normalizeRequest(request: MaterialRequest): MaterialRequest {
+  const priority = Number(request.priority);
   return {
     ...request,
-    priority: request.priority ?? 3,
+    priority: [1, 2, 3, 4].includes(priority) ? (priority as MaterialRequest['priority']) : 3,
     items: request.items.map((item) => ({
       ...item,
       requested_quantity: Number(item.requested_quantity),
