@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, FileText, Search, X } from 'lucide-react';
-import type { MaterialRequest, RequestStatus } from '../../lib/types';
+import type { MaterialRequest, RequestPriority, RequestStatus } from '../../lib/types';
 import { api } from '../../lib/api';
 
 type Props = { warehouse: boolean };
 const dateLabel = (value: string) => new Date(`${value.slice(0, 10)}T12:00:00`).toLocaleDateString('pt-BR');
 const quantityLabel = (value: number) => value.toLocaleString('pt-BR', { maximumFractionDigits: 4 });
 const PAGE_SIZE = 200;
+const priorityLabel = (priority: RequestPriority) => ({ 1: 'Urgente', 2: 'Alta', 3: 'Normal', 4: 'Baixa' }[priority] ?? 'Normal');
+const priorityClass = (priority: RequestPriority) => ({ 1: 'priority-urgent', 2: 'priority-high', 3: 'priority-normal', 4: 'priority-low' }[priority] ?? 'priority-normal');
 
 export default function HistoryPage({ warehouse }: Props) {
   const [requests, setRequests] = useState<MaterialRequest[]>([]);
@@ -147,14 +149,14 @@ export default function HistoryPage({ warehouse }: Props) {
     {!validDateRange && <div className="notice notice-error" role="alert">A data inicial não pode ser posterior à data final.</div>}
     {error && <div className="notice notice-error" role="alert">{error}</div>}
     {loading && <div className="loading-bar" aria-label="Carregando histórico" />}
-    <div className="panel table-wrap"><table><thead><tr><th>Controle</th><th>Data</th>{warehouse && <th>Líder / setor</th>}<th>Materiais</th><th>Status</th>{warehouse && <th>ERP</th>}<th></th></tr></thead><tbody>
-      {requests.map((request) => <tr key={request.itecontrol}><td><button className="text-button" onClick={() => setSelected(request)}>{request.number}</button></td><td>{dateLabel(request.requested_date)}</td>{warehouse && <td>{request.leader_name ?? '—'}<small style={{ display: 'block', color: '#77847a' }}>{request.sector_name}</small></td>}<td>{request.items.length} {request.items.length === 1 ? 'item' : 'itens'}</td><td><Status status={request.status} /></td>{warehouse && <td><ERPBadge status={request.erp_status} /></td>}<td><button className="icon-button" aria-label={`Detalhes ${request.number}`} onClick={() => setSelected(request)}><FileText size={16} /></button></td></tr>)}
-      {!loading && requests.length === 0 && <tr><td colSpan={warehouse ? 7 : 5}><div className="empty-state"><strong>Nenhuma requisição encontrada</strong><p>Revise a busca e os filtros de status ou data.</p></div></td></tr>}
+    <div className="panel table-wrap"><table><thead><tr><th>Controle</th><th>Data</th><th>Prioridade</th>{warehouse && <th>Líder / setor</th>}<th>Materiais</th><th>Status</th>{warehouse && <th>ERP</th>}<th></th></tr></thead><tbody>
+      {requests.map((request) => <tr key={request.itecontrol}><td><button className="text-button" onClick={() => setSelected(request)}>{request.number}</button></td><td>{dateLabel(request.requested_date)}</td><td><span className={`priority-badge ${priorityClass(request.priority)}`}>{priorityLabel(request.priority)}</span></td>{warehouse && <td>{request.leader_name ?? '—'}<small style={{ display: 'block', color: '#77847a' }}>{request.sector_name}</small></td>}<td>{request.items.length} {request.items.length === 1 ? 'item' : 'itens'}</td><td><Status status={request.status} /></td>{warehouse && <td><ERPBadge status={request.erp_status} /></td>}<td><button className="icon-button" aria-label={`Detalhes ${request.number}`} onClick={() => setSelected(request)}><FileText size={16} /></button></td></tr>)}
+      {!loading && requests.length === 0 && <tr><td colSpan={warehouse ? 8 : 6}><div className="empty-state"><strong>Nenhuma requisição encontrada</strong><p>Revise a busca e os filtros de status ou data.</p></div></td></tr>}
     </tbody></table></div>
     {validDateRange && requests.length < total && <div className="history-load-more"><button className="button button-quiet" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? 'Carregando…' : `Carregar mais ${Math.min(PAGE_SIZE, total - requests.length)} requisições`}</button></div>}
     {selected && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}><article className="dialog" role="dialog" aria-modal="true" aria-labelledby="request-title">
       <header className="dialog-header"><div><span className="eyebrow">DETALHES DA SOLICITAÇÃO</span><h2 id="request-title">{selected.number}</h2></div><button className="icon-button" onClick={() => setSelected(null)} aria-label="Fechar"><X size={18} /></button></header>
-      <div className="dialog-body"><div className="toolbar"><Status status={selected.status} /><ERPBadge status={selected.erp_status} /><span className="stock-label">{dateLabel(selected.requested_date)}</span></div>
+      <div className="dialog-body"><div className="toolbar"><Status status={selected.status} /><ERPBadge status={selected.erp_status} /><span className={`priority-badge ${priorityClass(selected.priority)}`}>{priorityLabel(selected.priority)}</span><span className="stock-label">{dateLabel(selected.requested_date)}</span></div>
         <p><strong>{selected.leader_name ?? '—'}</strong> · {selected.sector_name}</p>{selected.delivery_instructions && <p><strong>Instruções:</strong> {selected.delivery_instructions}</p>}
         {selected.erp_error && <div className="notice notice-error">{selected.erp_error}</div>}
         <div className="table-wrap"><table><thead><tr><th>Material</th><th>Pedido</th><th>Entregue</th></tr></thead><tbody>{selected.items.map((item) => {

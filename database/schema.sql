@@ -34,18 +34,20 @@ CREATE TABLE IF NOT EXISTS public.requisicoes (
     setor_nome_snapshot varchar(120) NOT NULL,
     lider_nome_snapshot varchar(120) NOT NULL,
     data_requisicao date NOT NULL,
+    prioridade smallint NOT NULL DEFAULT 2,
     instrucoes_entrega text NOT NULL DEFAULT '',
     status varchar(24) NOT NULL DEFAULT 'Pendente',
     observacoes_almoxarifado text NOT NULL DEFAULT '',
     responsavel_confirmacao varchar(120),
     itens jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT ck_requisicoes_itens_array CHECK (jsonb_typeof(itens) = 'array'),
     eventos jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT ck_requisicoes_eventos_array CHECK (jsonb_typeof(eventos) = 'array'),
-    erp_status varchar(24) NOT NULL DEFAULT 'aguardando'
+    erp_status varchar(24) NOT NULL DEFAULT 'aguardando',
     erp_enviado_em timestamptz,
     erp_erro text,
     criado_em timestamptz NOT NULL DEFAULT now(),
     atualizado_em timestamptz NOT NULL DEFAULT now(),
     finalizado_em timestamptz,
+    CONSTRAINT ck_requisicoes_prioridade CHECK (prioridade BETWEEN 1 AND 4)
     -- CONSTRAINT ck_requisicoes_status
     --     CHECK (status IN ('Pendente', 'Em andamento', 'Finalizada', 'Parcial'))
 );
@@ -56,6 +58,8 @@ CREATE INDEX IF NOT EXISTS ix_requisicoes_status_criado
     ON public.requisicoes (status, criado_em DESC);
 CREATE INDEX IF NOT EXISTS ix_requisicoes_data_criado
     ON public.requisicoes (data_requisicao DESC, criado_em DESC);
+CREATE INDEX IF NOT EXISTS ix_requisicoes_prioridade_status
+    ON public.requisicoes (prioridade ASC, status, criado_em DESC);
 
 -- Protege instalações/reexecuções contra sequence abaixo do maior controle já gravado.
 SELECT setval(

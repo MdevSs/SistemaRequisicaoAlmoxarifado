@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, Clock3, PackageCheck, Save, X } from 'lucide-react';
-import type { MaterialRequest, RequestStatus } from '../../lib/types';
+import type { MaterialRequest, RequestPriority, RequestStatus } from '../../lib/types';
 import { api } from '../../lib/api';
 import { parseQuantity, quantityInputValue } from '../../lib/quantity';
 
@@ -30,6 +30,8 @@ const requestDateTime = (request: MaterialRequest) => {
 };
 const requestedQty = (item: MaterialRequest['items'][number]) => item.requested_unit_quantity ?? item.requested_quantity;
 const unitCode = (item: MaterialRequest['items'][number]) => item.unit_code ?? item.default_unit ?? '';
+const priorityLabel = (priority: RequestPriority) => ({ 1: 'Urgente', 2: 'Alta', 3: 'Normal', 4: 'Baixa' }[priority] ?? 'Normal');
+const priorityClass = (priority: RequestPriority) => ({ 1: 'priority-urgent', 2: 'priority-high', 3: 'priority-normal', 4: 'priority-low' }[priority] ?? 'priority-normal');
 
 export default function KanbanBoard({ onStart, onFinalize }: Props) {
   const [requests, setRequests] = useState<MaterialRequest[]>([]);
@@ -186,7 +188,7 @@ export default function KanbanBoard({ onStart, onFinalize }: Props) {
     const byDate = new Map<string, MaterialRequest[]>();
     requests
       .filter((request) => request.status === status)
-      .sort((left, right) => right.requested_date.localeCompare(left.requested_date) || right.created_at.localeCompare(left.created_at))
+      .sort((left, right) => left.priority - right.priority || right.requested_date.localeCompare(left.requested_date) || right.created_at.localeCompare(left.created_at))
       .forEach((request) => byDate.set(request.requested_date, [...(byDate.get(request.requested_date) ?? []), request]));
     const days: DayGroup[] = [...byDate.entries()].map(([date, dayRequests]) => ({ date, requests: dayRequests }));
     return [status, days];
@@ -273,7 +275,7 @@ export default function KanbanBoard({ onStart, onFinalize }: Props) {
     {loading && <div className="loading-bar" aria-label="Carregando Kanban" />}
     <div className="kanban-grid">{columns.map((status) => <section className="kanban-column" key={status}><header className="kanban-head"><h2><StatusDot status={status} />{status}</h2><span className="kanban-count">{grouped[status].reduce((sum, day) => sum + day.requests.length, 0)}</span></header>
       {grouped[status].map((day) => <section className="kanban-date-group" key={`${status}-${day.date}`}><h3 className="kanban-date-heading">{dayLabel(day.date)}</h3>
-        {day.requests.map((request) => <article className="kanban-card" key={request.itecontrol}><div className="kanban-card-top"><span className="request-number">{request.number}</span><span className="kanban-meta">{requestDateTime(request)}</span></div>
+        {day.requests.map((request) => <article className="kanban-card" key={request.itecontrol}><div className="kanban-card-top"><span className="request-number">{request.number}</span><span className={`priority-badge ${priorityClass(request.priority)}`}>{priorityLabel(request.priority)}</span><span className="kanban-meta">{requestDateTime(request)}</span></div>
           <h3>{request.leader_name ?? '—'}</h3><div className="kanban-meta">{request.sector_name}</div><div className="kanban-items">{request.items.slice(0, 2).map((item) => `${qty(requestedQty(item))} ${unitCode(item)} × ${item.description}`).join(' · ')}{request.items.length > 2 ? ` · +${request.items.length - 2} itens` : ''}</div>
           {request.status === 'Parcial' && <div className="notice-inline status-parcial-inline">Atendida parcialmente no ERP.</div>}
           {request.erp_status === 'falhou' || request.erp_status === 'conflito' ? <div className="notice-inline">{request.erp_status === 'conflito' ? 'Conflito no ERP; exige revisão.' : 'Sincronização pendente; reabra para tentar novamente.'}</div> : null}
@@ -287,7 +289,7 @@ export default function KanbanBoard({ onStart, onFinalize }: Props) {
       <button className="button button-quiet" onClick={() => void loadMore()} disabled={loadingMore || loading}>{loadingMore ? 'Carregando...' : `Carregar mais ${Math.min(PAGE_SIZE, total - requests.length)} requisições`}</button>
     </div>}
     {selected && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}><article className="dialog" role="dialog" aria-modal="true" aria-labelledby="handling-title">
-      <header className="dialog-header"><div><span className="eyebrow">CONFERÊNCIA DO PEDIDO</span><h2 id="handling-title">{selected.number}</h2><span className="stock-label">{selected.leader_name ?? '—'} · {selected.sector_name}</span></div><button className="icon-button" onClick={() => setSelected(null)} aria-label="Fechar"><X size={18} /></button></header>
+      <header className="dialog-header"><div><span className="eyebrow">CONFERÊNCIA DO PEDIDO</span><h2 id="handling-title">{selected.number}</h2><span className={`priority-badge ${priorityClass(selected.priority)}`}>{priorityLabel(selected.priority)}</span><span className="stock-label">{selected.leader_name ?? '—'} · {selected.sector_name}</span></div><button className="icon-button" onClick={() => setSelected(null)} aria-label="Fechar"><X size={18} /></button></header>
       <div className="dialog-body">{selected.items.map((item) => {
         const ordered = requestedQty(item);
         const unit = unitCode(item);
